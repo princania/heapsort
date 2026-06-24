@@ -1,0 +1,251 @@
+
+<style>
+  :root { --cell-size: 44px; }
+  .phase-label { font-size:13px; color:var(--color-text-secondary); margin:0 0 8px; }
+  .array-row { display:flex; gap:4px; margin-bottom:8px; }
+  .cell {
+    width:var(--cell-size); height:var(--cell-size);
+    border:0.5px solid var(--color-border-secondary);
+    border-radius:6px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:15px; font-weight:500;
+    color:var(--color-text-primary);
+    background:var(--color-background-secondary);
+    transition: background 0.3s, color 0.3s, transform 0.2s;
+    position:relative;
+  }
+  .cell.heap    { background:#EEEDFE; color:#3C3489; border-color:#AFA9EC; }
+  .cell.sorted  { background:#E1F5EE; color:#085041; border-color:#5DCAA5; }
+  .cell.active  { background:#FAEEDA; color:#633806; border-color:#EF9F27; transform:scale(1.08); }
+  .cell.compare { background:#FAECE7; color:#4A1B0C; border-color:#D85A30; }
+  @media (prefers-color-scheme: dark) {
+    .cell.heap    { background:#26215C; color:#CECBF6; border-color:#534AB7; }
+    .cell.sorted  { background:#04342C; color:#9FE1CB; border-color:#1D9E75; }
+    .cell.active  { background:#412402; color:#FAC775; border-color:#BA7517; }
+    .cell.compare { background:#4A1B0C; color:#F5C4B3; border-color:#993C1D; }
+  }
+  #tree-svg { width:100%; margin:8px 0 0; }
+  .controls { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:12px; }
+  .btn {
+    padding:6px 14px; font-size:13px; border-radius:6px;
+    border:0.5px solid var(--color-border-secondary);
+    background:var(--color-background-primary);
+    color:var(--color-text-primary); cursor:pointer;
+  }
+  .btn:hover { background:var(--color-background-secondary); }
+  .btn:disabled { opacity:0.4; cursor:default; }
+  #step-info {
+    font-size:13px; color:var(--color-text-secondary);
+    min-height:1.5em; margin:8px 0 0;
+  }
+  .legend { display:flex; gap:12px; flex-wrap:wrap; margin:8px 0; }
+  .legend-item { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--color-text-secondary); }
+  .legend-dot { width:12px; height:12px; border-radius:3px; }
+  .ld-heap    { background:#EEEDFE; border:1px solid #AFA9EC; }
+  .ld-sorted  { background:#E1F5EE; border:1px solid #5DCAA5; }
+  .ld-active  { background:#FAEEDA; border:1px solid #EF9F27; }
+  @media (prefers-color-scheme: dark) {
+    .ld-heap   { background:#26215C; border-color:#534AB7; }
+    .ld-sorted { background:#04342C; border-color:#1D9E75; }
+    .ld-active { background:#412402; border-color:#BA7517; }
+  }
+</style>
+
+<h2 class="sr-only">HeapSort step-by-step visualizer: watch an array get heapified and sorted</h2>
+
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot ld-active"></div> active / swapping</div>
+  <div class="legend-item"><div class="legend-dot ld-heap"></div> in heap</div>
+  <div class="legend-item"><div class="legend-dot ld-sorted"></div> sorted</div>
+</div>
+
+<p class="phase-label" id="phase-label">Press "Step" to begin</p>
+<div class="array-row" id="array-row"></div>
+
+<svg id="tree-svg" viewBox="0 0 620 220" style="overflow:visible">
+  <defs>
+    <marker id="arrow2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <g id="tree-edges"></g>
+  <g id="tree-nodes"></g>
+</svg>
+
+<div id="step-info">—</div>
+
+<div class="controls">
+  <button class="btn" id="btn-step" onclick="step()">Step →</button>
+  <button class="btn" id="btn-run" onclick="runAll()">Run all</button>
+  <button class="btn" onclick="reset()">Reset</button>
+  <span style="font-size:12px;color:var(--color-text-secondary)" id="counter"></span>
+</div>
+
+<script>
+const ORIG = [9,3,7,1,8,5,4,6,2];
+let arr, steps, stepIdx;
+
+function buildSteps(a) {
+  const s = [], n = a.length;
+  const snap = (arr, active=[], sorted=[], msg='', heapSize=n) =>
+    s.push({ arr:[...arr], active:[...active], sorted:[...sorted], msg, heapSize });
+
+  snap(a, [], [], 'Original array — unsorted.');
+
+  // Build max-heap (heapify from last non-leaf)
+  for(let i = Math.floor(n/2)-1; i >= 0; i--) {
+    heapifySnap(a, n, i, s, []);
+  }
+  snap(a, [], [], 'Max-heap built. Root is always the largest element.', n);
+
+  // Extract elements
+  for(let end = n-1; end > 0; end--) {
+    snap(a, [0, end], Array.from({length:n-end},(_,k)=>k+end+1-1).filter(x=>x>=end+1? false:false).concat(Array.from({length:n-end-1},(_,k)=>end+1+k)), `Swap root (${a[0]}) with last heap element (${a[end]}).`, end+1);
+    [a[0], a[end]] = [a[end], a[0]];
+    const sortedSoFar = Array.from({length:n-end},(_,k)=>end+k);
+    snap(a, [0], sortedSoFar, `${a[end]} placed in sorted position. Heap shrinks by 1.`, end);
+    heapifySnap(a, end, 0, s, sortedSoFar);
+  }
+  snap(a, [], Array.from({length:n},(_,k)=>k), 'Array fully sorted!', 0);
+  return s;
+}
+
+function heapifySnap(a, n, i, s, sorted) {
+  let largest = i, l = 2*i+1, r = 2*i+2;
+  if(l < n && a[l] > a[largest]) largest = l;
+  if(r < n && a[r] > a[largest]) largest = r;
+  if(largest !== i) {
+    s.push({ arr:[...a], active:[i, largest], sorted:[...sorted], msg:`Heapify: ${a[i]} < ${a[largest]}, swap them.`, heapSize:n });
+    [a[i], a[largest]] = [a[largest], a[i]];
+    s.push({ arr:[...a], active:[i, largest], sorted:[...sorted], msg:`Swapped. Continue heapify down from position ${largest}.`, heapSize:n });
+    heapifySnap(a, n, largest, s, sorted);
+  }
+}
+
+function reset() {
+  arr = [...ORIG];
+  steps = buildSteps([...ORIG]);
+  stepIdx = 0;
+  document.getElementById('btn-step').disabled = false;
+  document.getElementById('btn-run').disabled = false;
+  render(steps[0]);
+}
+
+function step() {
+  if(stepIdx >= steps.length) return;
+  render(steps[stepIdx++]);
+  if(stepIdx >= steps.length) {
+    document.getElementById('btn-step').disabled = true;
+    document.getElementById('btn-run').disabled = true;
+  }
+  document.getElementById('counter').textContent = `Step ${stepIdx} / ${steps.length}`;
+}
+
+let running = false;
+async function runAll() {
+  if(running) return;
+  running = true;
+  document.getElementById('btn-step').disabled = true;
+  document.getElementById('btn-run').disabled = true;
+  while(stepIdx < steps.length) {
+    step();
+    await new Promise(r => setTimeout(r, 420));
+  }
+  running = false;
+}
+
+function render(snap) {
+  const { arr, active, sorted, msg, heapSize } = snap;
+  const n = arr.length;
+
+  // Array cells
+  const row = document.getElementById('array-row');
+  row.innerHTML = '';
+  for(let i=0;i<n;i++) {
+    const d = document.createElement('div');
+    d.className = 'cell';
+    if(sorted.includes(i)) d.classList.add('sorted');
+    else if(active.includes(i)) d.classList.add('active');
+    else if(i < heapSize) d.classList.add('heap');
+    d.textContent = arr[i];
+    row.appendChild(d);
+  }
+
+  // Phase label
+  document.getElementById('phase-label').textContent =
+    heapSize === n ? 'Phase 1: Building the max-heap' :
+    heapSize === 0 ? 'Complete!' : 'Phase 2: Extracting sorted elements';
+
+  document.getElementById('step-info').textContent = msg;
+
+  // Tree
+  const positions = treePositions(n);
+  const edges = document.getElementById('tree-edges');
+  const nodes = document.getElementById('tree-nodes');
+  edges.innerHTML = ''; nodes.innerHTML = '';
+
+  // draw edges
+  for(let i=0;i<n;i++) {
+    if(i < heapSize) {
+      const l=2*i+1, r=2*i+2;
+      if(l<heapSize) drawEdge(edges, positions[i], positions[l]);
+      if(r<heapSize) drawEdge(edges, positions[i], positions[r]);
+    }
+  }
+  // draw nodes
+  for(let i=0;i<n;i++) {
+    const p = positions[i];
+    const inHeap = i < heapSize;
+    const isSorted = sorted.includes(i);
+    const isActive = active.includes(i);
+    const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+
+    let fill = 'var(--color-background-secondary)';
+    let stroke = 'var(--color-border-secondary)';
+    let textFill = 'var(--color-text-primary)';
+
+    const dark = window.matchMedia('(prefers-color-scheme:dark)').matches;
+    if(isSorted)      { fill=dark?'#04342C':'#E1F5EE'; stroke=dark?'#1D9E75':'#5DCAA5'; textFill=dark?'#9FE1CB':'#085041'; }
+    else if(isActive) { fill=dark?'#412402':'#FAEEDA'; stroke=dark?'#BA7517':'#EF9F27'; textFill=dark?'#FAC775':'#633806'; }
+    else if(inHeap)   { fill=dark?'#26215C':'#EEEDFE'; stroke=dark?'#534AB7':'#AFA9EC'; textFill=dark?'#CECBF6':'#3C3489'; }
+
+    const c = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    c.setAttribute('cx',p.x); c.setAttribute('cy',p.y); c.setAttribute('r','18');
+    c.setAttribute('fill',fill); c.setAttribute('stroke',stroke); c.setAttribute('stroke-width','0.5');
+    const t = document.createElementNS('http://www.w3.org/2000/svg','text');
+    t.setAttribute('x',p.x); t.setAttribute('y',p.y);
+    t.setAttribute('text-anchor','middle'); t.setAttribute('dominant-baseline','central');
+    t.setAttribute('font-size','13'); t.setAttribute('font-weight','500');
+    t.setAttribute('fill',textFill);
+    t.textContent = inHeap || isSorted ? arr[i] : '';
+    g.appendChild(c); g.appendChild(t);
+    nodes.appendChild(g);
+  }
+}
+
+function drawEdge(parent, a, b) {
+  const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+  line.setAttribute('x1',a.x); line.setAttribute('y1',a.y+18);
+  line.setAttribute('x2',b.x); line.setAttribute('y2',b.y-18);
+  line.setAttribute('stroke','var(--color-border-secondary)'); line.setAttribute('stroke-width','0.5');
+  parent.appendChild(line);
+}
+
+function treePositions(n) {
+  const pos = [];
+  const levels = Math.ceil(Math.log2(n+1));
+  for(let i=0;i<n;i++) {
+    const level = Math.floor(Math.log2(i+1));
+    const levelStart = Math.pow(2,level)-1;
+    const levelCount = Math.pow(2,level);
+    const posInLevel = i - levelStart;
+    const xGap = 620 / (levelCount+1);
+    const x = xGap * (posInLevel+1);
+    const y = 28 + level * 56;
+    pos.push({x, y});
+  }
+  return pos;
+}
+
+reset();
+</script>
